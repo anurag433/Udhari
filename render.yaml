@@ -20,6 +20,8 @@ services:
         value: "0"
       - key: SERVE_SPA
         value: "0"
+      - key: WEB_CONCURRENCY
+        value: "1"
       - key: FORWARDED_ALLOW_IPS
         value: "*"
       - key: DATABASE_URL

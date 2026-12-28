@@ -64,6 +64,25 @@ describe("cross-origin API client", () => {
       }),
     );
   });
+
+  it("propagates server error messages on failed registration", async () => {
+    vi.stubEnv("VITE_API_BASE_URL", "https://udhari-ceva.onrender.com");
+    vi.stubGlobal("document", { cookie: "" });
+    const fetchMock = vi.fn().mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        code: "invalid",
+        message: "That username is already in use.",
+        field_errors: {},
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { api } = await import("./api");
+    await expect(
+      api("auth/register", "POST", { username: "asha" }),
+    ).rejects.toThrow("That username is already in use.");
+  });
 });
 describe("ledger components", () => {
   it("retains distinct gross and net values", () => {

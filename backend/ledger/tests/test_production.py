@@ -149,6 +149,58 @@ class HealthAndErrorTests(TransactionTestCase):
             ops = client.get(settings.OPERATOR_BASE, HTTP_ORIGIN=origin)
             self.assertNotIn('Access-Control-Allow-Origin', ops)
 
+    def test_cross_origin_registration_and_authenticated_session_flow(self):
+        origin = 'https://udhari-do.vercel.app'
+        with override_settings(
+            CORS_ALLOWED_ORIGINS=[origin],
+            CORS_ALLOW_CREDENTIALS=True,
+            CSRF_TRUSTED_ORIGINS=[origin],
+            ALLOWED_FRONTEND_ORIGINS=(origin,),
+        ):
+            client = APIClient(enforce_csrf_checks=True)
+            sess = client.get('/api/v1/session', HTTP_ORIGIN=origin)
+            self.assertEqual(sess.status_code, 200)
+            csrf = sess.json()['csrf_token']
+
+            reg = client.post(
+                '/api/v1/auth/register',
+                {
+                    'full_name': 'Asha Shah',
+                    'username': 'asha_cross_origin',
+                    'password': 'a strong cross origin passphrase',
+                    'answers': [
+                        {'question': 0, 'answer': 'first school'},
+                        {'question': 1, 'answer': 'nickname'},
+                        {'question': 2, 'answer': 'pune'},
+                    ],
+                },
+                format='json',
+                HTTP_ORIGIN=origin,
+                HTTP_X_CSRFTOKEN=csrf,
+            )
+            self.assertEqual(reg.status_code, 201, reg.content)
+            self.assertEqual(reg['Access-Control-Allow-Origin'], origin)
+            self.assertEqual(reg['Access-Control-Allow-Credentials'], 'true')
+            body = reg.json()
+            self.assertIn('recovery_code', body)
+            self.assertIn('csrf_token', body)
+
+            # Subsequent authenticated read and write use the rotated CSRF token and session cookie
+            me = client.get('/api/v1/me', HTTP_ORIGIN=origin)
+            self.assertEqual(me.status_code, 200)
+            self.assertEqual(me['Access-Control-Allow-Origin'], origin)
+            self.assertEqual(me.json()['username'], 'asha_cross_origin')
+
+            grp = client.post(
+                '/api/v1/groups',
+                {'name': 'Flat 101', 'description': ''},
+                format='json',
+                HTTP_ORIGIN=origin,
+                HTTP_X_CSRFTOKEN=body['csrf_token'],
+            )
+            self.assertEqual(grp.status_code, 201, grp.content)
+            self.assertEqual(grp['Access-Control-Allow-Origin'], origin)
+
     def test_safe_api_500_and_404_responses(self):
         rf = RequestFactory()
         api_req = rf.get('/api/v1/dashboard')

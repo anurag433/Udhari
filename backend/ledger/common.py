@@ -98,10 +98,10 @@ def live(request):
 
 @require_safe
 def health(request):
-    """Minimal liveness/readiness check verifying database connectivity without exposing internals."""
+    """Readiness check verifying database connectivity and schema readiness without exposing internals."""
     try:
         with connection.cursor() as cursor:
-            cursor.execute('SELECT 1')
+            cursor.execute('SELECT 1 FROM django_migrations LIMIT 1')
             cursor.fetchone()
     except DatabaseError:
         response = JsonResponse({'status': 'unavailable'}, status=503)
