@@ -24,7 +24,10 @@ class OperationsHeaders:
         if request.path==settings.OPERATOR_BASE.rstrip('/'):
             return policy(HttpResponse('Not found',status=404))
         origin=request.headers.get('Origin')
-        if origin and origin!=request.scheme+'://'+host:
+        allowed_origins={request.scheme+'://'+host}
+        if recovery:
+            allowed_origins.update(settings.ALLOWED_FRONTEND_ORIGINS)
+        if origin and origin not in allowed_origins:
             from .security import audit
             audit(request,'origin_denied',False)
             return policy(HttpResponse('Request rejected',status=403))

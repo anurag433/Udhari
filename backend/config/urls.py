@@ -59,6 +59,7 @@ def _spa(request, path=''):
 
 prefix = 'api/v1/'
 urlpatterns = [
+    path('livez', common.live),
     path('healthz', common.health),
     path(prefix + 'health', common.health),
     path(prefix + 'session', accounts.session),

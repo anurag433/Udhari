@@ -76,9 +76,9 @@ The development-only seed creates Cedar Flat, four members, all five split metho
 
 ## Production Deployment
 
-Udhari is ready for single-origin production deployment without Docker (recommended: **Render** Native Python Web Service + Managed PostgreSQL via [render.yaml](render.yaml), **Railway** via [railway.toml](railway.toml), or **Linux VPS + Caddy** via [infra/Caddyfile](infra/Caddyfile)).
+Udhari is configured for production deployment with **Vercel** (frontend, [client/vercel.json](client/vercel.json)), **Render** (backend API + `/livez` UptimeRobot keep-alive, [render.yaml](render.yaml)), and **Neon PostgreSQL** (`DATABASE_URL`), or single-origin deployment on Railway ([railway.toml](railway.toml)) / Linux VPS + Caddy ([infra/Caddyfile](infra/Caddyfile)).
 
-- Read [DEPLOYMENT.md](DEPLOYMENT.md) for full step-by-step hosting, environment variables, migrations, WhiteNoise/SPA static delivery, Gunicorn, HTTPS/CSRF/CORS, Platform Operator TOTP setup, backups, monitoring, smoke tests, and rollback instructions.
+- Read [DEPLOYMENT.md](DEPLOYMENT.md) for full step-by-step hosting, Neon `DATABASE_URL`, Vercel/Render setup, UptimeRobot `/livez` URL setup, migrations, WhiteNoise/Gunicorn, HTTPS/CSRF/CORS, Platform Operator TOTP setup, backups, monitoring, smoke tests, and rollback instructions.
 - Read [PRODUCTION_READINESS_REPORT.md](PRODUCTION_READINESS_REPORT.md) for the complete release audit checklist and verified test evidence.
 
 Quick production build & start (Linux):
@@ -124,8 +124,9 @@ Udhari_PRD.pdf                Product baseline
 DEPLOYMENT.md                 Production deployment guide
 PRODUCTION_READINESS_REPORT.md Release audit checklist & evidence
 .env.example                  Configuration template
-render.yaml                   Render Blueprint (non-Docker)
+render.yaml                   Render Blueprint (Free Web Service + Neon DB)
 railway.toml                  Railway Railpack deployment config
+client/vercel.json            Vercel SPA routing & headers config
 backend/
   manage.py, requirements.txt, gunicorn.conf.py
   config/                     Django settings, routes and WSGI

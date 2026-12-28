@@ -93,7 +93,10 @@ def auth(request, action):
             raise ValidationError('That username is already in use.')
         login(request, user)
         _sec_event(request, 'user_registered', user_id=user.pk)
-        return Response({'user': identity(user), 'recovery_code': code}, status=201)
+        payload = {'user': identity(user), 'recovery_code': code}
+        if settings.CORS_ALLOWED_ORIGINS:
+            payload['csrf_token'] = get_token(request)
+        return Response(payload, status=201)
     if action == 'login':
         pwd = data.get('password')
         require(isinstance(pwd, str) and len(pwd) <= 512, 'Invalid username or password.')
@@ -103,7 +106,10 @@ def auth(request, action):
         require(user is not None, 'Invalid username or password.')
         login(request, user)
         _sec_event(request, 'login_succeeded', user_id=user.pk)
-        return Response(identity(user))
+        payload = identity(user)
+        if settings.CORS_ALLOWED_ORIGINS:
+            payload['csrf_token'] = get_token(request)
+        return Response(payload)
     if action == 'recover/start':
         return Response({'questions': list(range(len(QUESTIONS)))})
     if action == 'recover/verify':

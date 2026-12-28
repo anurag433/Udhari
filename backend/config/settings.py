@@ -48,7 +48,7 @@ def _database_config(production):
         if parsed.scheme not in ('postgres', 'postgresql'):
             raise ValueError('DATABASE_URL must use the postgres:// or postgresql:// scheme.')
         query = parse_qs(parsed.query)
-        for key in ('sslmode', 'sslrootcert', 'sslcert', 'sslkey'):
+        for key in ('sslmode', 'sslrootcert', 'sslcert', 'sslkey', 'channel_binding'):
             if query.get(key):
                 options[key] = query[key][0]
         if query.get('connect_timeout'):
@@ -76,8 +76,12 @@ def _database_config(production):
     sslrootcert = os.getenv('DATABASE_SSLROOTCERT', '').strip()
     if sslrootcert:
         options['sslrootcert'] = sslrootcert
+    is_neon_pooler = '-pooler.' in config['HOST']
+    if is_neon_pooler:
+        options.setdefault('prepare_threshold', None)
+    default_conn_max_age = '0' if (not production or is_neon_pooler) else '60'
     config.update(
-        CONN_MAX_AGE=int(os.getenv('DATABASE_CONN_MAX_AGE', '60' if production else '0')),
+        CONN_MAX_AGE=int(os.getenv('DATABASE_CONN_MAX_AGE', default_conn_max_age)),
         CONN_HEALTH_CHECKS=True,
         OPTIONS=options,
     )
@@ -124,9 +128,16 @@ if not CSRF_TRUSTED_ORIGINS and os.getenv('RAILWAY_PUBLIC_DOMAIN', '').strip():
 CORS_ALLOWED_ORIGINS = _csv_env('CORS_ALLOWED_ORIGINS')
 if '*' in CORS_ALLOWED_ORIGINS:
     raise ValueError('Wildcard CORS_ALLOWED_ORIGINS is not permitted with credentialed sessions.')
+ALLOWED_FRONTEND_ORIGINS = tuple(
+    dict.fromkeys(
+        origin
+        for origin in (*CORS_ALLOWED_ORIGINS, _origin_from_url(os.getenv('FRONTEND_URL', '')))
+        if origin
+    )
+)
 CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = bool(CORS_ALLOWED_ORIGINS)
-CORS_URLS_REGEX = r'^/api/v1/(?!auth/assisted/|me/recovery/).*$'
+CORS_URLS_REGEX = r'^/api/v1/.*$'
 CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key')
 
 ROOT_URLCONF = 'config.urls'
@@ -181,7 +192,7 @@ SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SECURE = _bool_env('SESSION_COOKIE_SECURE', PRODUCTION)
 CSRF_COOKIE_SECURE = _bool_env('CSRF_COOKIE_SECURE', PRODUCTION)
 SECURE_SSL_REDIRECT = _bool_env('SECURE_SSL_REDIRECT', PRODUCTION)
-SECURE_REDIRECT_EXEMPT = [r'^healthz/?$']
+SECURE_REDIRECT_EXEMPT = [r'^healthz/?$', r'^livez/?$']
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https') if _bool_env('TRUST_PROXY_SSL_HEADER', PRODUCTION) else None
 USE_X_FORWARDED_HOST = _bool_env('USE_X_FORWARDED_HOST', False)
 

@@ -7,7 +7,7 @@ from uuid import UUID
 from django.conf import settings
 from django.db import DatabaseError, connection
 from django.http import HttpResponse, JsonResponse
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_safe
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.views import exception_handler
 
@@ -88,7 +88,15 @@ def errors(exc, context):
     return response
 
 
-@require_GET
+@require_safe
+def live(request):
+    """Lightweight liveness endpoint for UptimeRobot without waking serverless PostgreSQL."""
+    response = JsonResponse({'status': 'ok'}, status=200)
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+@require_safe
 def health(request):
     """Minimal liveness/readiness check verifying database connectivity without exposing internals."""
     try:

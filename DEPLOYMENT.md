@@ -6,17 +6,17 @@ This guide describes how to deploy Udhari securely to production without contain
 
 ## 1. Recommended Hosting Architecture
 
-**Primary recommendation: Render — Single Native Python Web Service + Render Managed PostgreSQL (`render.yaml`)**
+**Primary Recommended Stack for Zero-Expiry Free Hosting:**
+- **Frontend:** **Vercel** (`client/`, `client/vercel.json`)
+- **Backend API & Operator Portal:** **Render** Free Python Web Service (`render.yaml`, kept awake with **UptimeRobot** -> `/livez`)
+- **Database:** **Neon** Serverless PostgreSQL (`DATABASE_URL` — no 30-day expiration, scales to zero when idle)
 
-Why this architecture fits Udhari:
-- **First-party cookie authentication & CSRF**: Udhari uses `HttpOnly`, `SameSite=Lax` `sessionid` cookies, Django `csrftoken` cookies with `X-CSRFToken` headers, and a separate `SameSite=Strict`, path-scoped `udhari_ops` cookie for the Platform Operator Portal. Serving the React SPA (`client/dist`), the Operator Portal (`backend/private-dist`), Django static files (`/static/`), and the REST API (`/api/v1/*`) from **one HTTPS origin** eliminates cross-site cookie rejections (such as Safari ITP and Public Suffix List `.onrender.com` / `.up.railway.app` subdomain restrictions) and removes CORS complexity.
-- **No Docker required**: `scripts/build.sh` builds both Vite bundles (`client/dist` and `backend/private-dist`), installs Python dependencies, and collects Django static files natively inside Render's Python runtime.
-- **Managed PostgreSQL & Safe Migrations**: Render Managed PostgreSQL provides private internal networking, `DATABASE_URL` injection, TLS support, and automated daily backups (on paid plans). Render `preDeployCommand` executes migrations before shifting traffic.
-- **Built-in TLS, Health Checks, Custom Domains & Logs**: Automatic Let's Encrypt HTTPS, `/healthz` health checks, environment variable/secret management, and log streaming.
+*(Single-Service Alternative: Render Web Service with `SERVE_SPA=1`, Railway via `railway.toml`, or Linux VPS + Caddy via `infra/Caddyfile`.)*
 
-**Supported Alternatives:**
-- **Railway (`railway.toml`)**: Non-Docker Railpack build (`scripts/build.sh`) + Railway PostgreSQL plugin on a single HTTPS origin.
-- **Self-Hosted Linux VPS (Ubuntu/Debian + Caddy + systemd + PostgreSQL)**: Uses `infra/Caddyfile` to terminate HTTPS, serve `client/dist/` and `backend/staticfiles/` directly (`SERVE_SPA=0`), and reverse-proxy `/api/*` and `/healthz` to Gunicorn bound to `127.0.0.1:8000`.
+### Why Vercel Rewrites + Render + Neon Fit Udhari
+- **First-party cookies via Vercel Rewrites**: Udhari uses `HttpOnly` session cookies (`sessionid`), Django `csrftoken` cookies with `X-CSRFToken` headers, and authenticated PDF/CSV download links. If the browser calls `https://your-app.onrender.com` directly from `https://your-app.vercel.app`, Safari ITP and strict privacy browsers block third-party cookies across `.vercel.app` and `.onrender.com`. By adding `/api/:path*` rewrite rules in `client/vercel.json`, the browser sends all API requests to `https://your-app.vercel.app/api/...` as **first-party same-origin** traffic, while Vercel proxies to Render behind the scenes.
+- **Persistent Free PostgreSQL on Neon**: Unlike Render's free PostgreSQL (which expires after 30 days), Neon's free tier has no 30-day expiration and auto-wakes from scale-to-zero (`CONN_HEALTH_CHECKS = True`).
+- **UptimeRobot Keep-Alive without Waking Neon (`/livez`)**: Render's free web service sleeps after 15 minutes of inactivity. Pointing UptimeRobot (5-minute ping) at **`/livez`** keeps Render warm 24/7 with **zero database queries**, allowing Neon to scale to zero when no real users are active so you stay within Neon's 100 CU-hours/month free quota. (Use **`/healthz`** for full database connectivity checks.)
 
 ---
 
@@ -26,17 +26,23 @@ Why this architecture fits Udhari:
 2. Sign in to **Render** (https://render.com) with GitHub (do not commit secrets or provision paid resources until ready).
 3. You can either:
    - Create a Blueprint from `render.yaml` (**New -> Blueprint**), OR
-   - Manually create a **PostgreSQL** database and a **Python Web Service** using the build/start commands below.
+   - Manually create a **Python Web Service** using the build/start commands below (connected to your external Neon PostgreSQL `DATABASE_URL`).
 
 ---
 
 ## 3. PostgreSQL Database Creation
 
-### Option A: Render Managed PostgreSQL
-1. In Render, create a PostgreSQL 16+ instance (`udhari-db`). For real production data, choose a paid plan (`basic-256mb` or higher) so automated daily backups are enabled; free databases expire and lack automated backups.
-2. Copy the **Internal Database URL** for the web service (`DATABASE_URL`) and keep TLS enabled for any external connections (`?sslmode=require`).
+### Option A: Neon Serverless PostgreSQL (Recommended Free & Persistent)
+1. Create a free project at **https://neon.tech** (PostgreSQL 16/17).
+2. In the Neon dashboard (**Connection Details**), select the **Direct** connection string (hostname **without** `-pooler`, e.g. `postgresql://neondb_owner:...@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require`).
+   - Direct mode preserves full compatibility with Django migrations, `psycopg` 3 prepared statements, `CONN_MAX_AGE=60`, and `pg_dump` backups.
+   - If you ever use Neon's `-pooler` hostname instead, `backend/config/settings.py` automatically disables `prepare_threshold` and sets `CONN_MAX_AGE=0`.
+3. Paste that URI into Render's `DATABASE_URL` environment variable.
 
-### Option B: Dedicated PostgreSQL Server (VPS / Self-Managed)
+### Option B: Render Managed PostgreSQL (Paid Plans for Automated Daily Backups)
+- Free Render PostgreSQL expires after 30 days and is only suitable for short-term tests. Paid plans (`basic-256mb`+) include automated daily backups.
+
+### Option C: Dedicated PostgreSQL Server (VPS / Self-Managed)
 Create a dedicated database and least-privilege runtime role (plus an optional migration-owner role as documented in [docs/PLATFORM.md](docs/PLATFORM.md)):
 
 ```sql
@@ -169,15 +175,35 @@ This runs `tsc --noEmit`, builds the public SPA into `client/dist/`, and builds 
 
 ---
 
-## 8. Frontend Deployment Configuration
+## 8. Frontend Deployment Configuration (Vercel + Rewrites)
 
-- **Single-Origin Hosting (Render / Railway, `SERVE_SPA=1`)**:
-  - `config/urls.py` serves `client/dist/assets/*` with `Cache-Control: public, max-age=31536000, immutable`, `client/dist/index.html` with `Cache-Control: no-cache` and CSP headers (`frame-ancestors 'none'`, `default-src 'self'`, etc.), and falls back cleanly for all React Router paths (`/dashboard`, `/groups/:id/balances`, etc.).
-  - `/api/*` unmatched routes return JSON `404` (`code: "not_found"`).
-  - `/admin` and `/admin/*` return `404`.
-  - Missing static asset paths (`/assets/missing.js`, `*.js`, `*.css`, etc.) return `404` instead of `index.html`.
-- **Caddy Reverse Proxy Hosting (`infra/Caddyfile`, `SERVE_SPA=0`)**:
-  - Point `UDHARI_WEB_ROOT` to `client/dist` and `UDHARI_STATIC_ROOT` to `backend/staticfiles`, set `UDHARI_HOST` to your domain, and run Caddy with `infra/Caddyfile`. Caddy handles TLS, `/api/*`, `/healthz`, `/static/*`, and SPA `try_files {path} /index.html`.
+### Deploying to Vercel (`client/`)
+1. In **Vercel -> Add New Project**, import your GitHub repository.
+2. Configure the project:
+   - **Root Directory**: `client`
+   - **Framework Preset**: `Vite`
+   - **Build Command**: `npm run typecheck && npx vite build --configLoader native`
+   - **Output Directory**: `dist`
+3. Deploy Render first to get your backend URL (e.g. `https://udhari-api.onrender.com`), then update `client/vercel.json` to proxy `/api/*` and `/static/*` through Vercel so cookies stay first-party:
+   ```json
+   "rewrites": [
+     { "source": "/api/:path*", "destination": "https://udhari-api.onrender.com/api/:path*" },
+     { "source": "/static/:path*", "destination": "https://udhari-api.onrender.com/static/:path*" },
+     { "source": "/(.*)", "destination": "/index.html" }
+   ]
+   ```
+4. On Render, set:
+   - `FRONTEND_URL=https://your-app.vercel.app`
+   - `CSRF_TRUSTED_ORIGINS=https://your-app.vercel.app,https://udhari-api.onrender.com`
+   - `ALLOWED_HOSTS=udhari-api.onrender.com`
+   - `CORS_ALLOWED_ORIGINS=` *(empty when using `vercel.json` rewrites)*
+   - `SESSION_COOKIE_SAMESITE=Lax`, `CSRF_COOKIE_SAMESITE=Lax`
+5. *(Alternative without editing `vercel.json`)*: Set `VITE_API_BASE_URL=https://udhari-api.onrender.com` in Vercel Environment Variables, and on Render set `CORS_ALLOWED_ORIGINS=https://your-app.vercel.app`, `SESSION_COOKIE_SAMESITE=None`, `CSRF_COOKIE_SAMESITE=None`. Note that Safari ITP may block third-party cookies in direct cross-origin mode; `vercel.json` rewrites are strongly recommended.
+6. **Platform Operator Portal URL**: Always access the Operator Portal directly on the Render backend origin (`https://udhari-api.onrender.com/api/<OPERATOR_ROUTE>/sign-in`) so `SameSite=Strict` and strict origin checking remain enforced.
+
+### Alternative: Single-Origin Render / Caddy
+- If serving the SPA directly from Render (`SERVE_SPA=1`), `config/urls.py` serves `client/dist/` directly on the same origin.
+- If using Caddy (`infra/Caddyfile`, `SERVE_SPA=0`), Caddy serves `client/dist/` and `backend/staticfiles/`.
 
 ---
 
@@ -299,10 +325,13 @@ This runs `tsc --noEmit`, builds the public SPA into `client/dist/`, and builds 
 
 ---
 
-## 17. Monitoring and Logging
+## 17. Monitoring, UptimeRobot Keep-Alive & Logging
 
-- **Health Endpoints**:
-  - `GET /healthz` and `GET /api/v1/health` execute `SELECT 1` on PostgreSQL and return `200 {"status": "ok"}` or `503 {"status": "unavailable"}` with `Cache-Control: no-store` and zero sensitive details. Configure external uptime monitoring (e.g., Render health checks + external uptime alerts) on `/healthz`.
+- **Health & UptimeRobot Endpoints**:
+  - **`GET/HEAD /livez`** -> `https://<your-render-service>.onrender.com/livez`  
+    Returns `200 {"status": "ok"}` (`Cache-Control: no-store`) **without querying Neon PostgreSQL**. Add this URL to **UptimeRobot** (5-minute HTTP(S) check) so Render's free web service stays awake 24/7 while allowing Neon to scale to zero during idle periods (preserving your 100 CU-hours/month free quota).
+  - **`GET/HEAD /healthz`** and **`GET/HEAD /api/v1/health`** -> `https://<your-render-service>.onrender.com/healthz`  
+    Executes `SELECT 1` against Neon PostgreSQL and returns `200 {"status": "ok"}` or `503 {"status": "unavailable"}` (`Cache-Control: no-store`, zero internal details exposed). Use for deploy verification or less-frequent DB health checks.
 - **Log Streams**:
   - `udhari.request`: request UUID (`X-Request-ID`), actor UUID, HTTP method, route (`private-operations` redacted), status code, duration ms.
   - `udhari.security`: login failures/successes, registrations, password changes, recovery verifications/resets, CSRF failures, rate limits (`ip`, `request_id`, no passwords/codes/answers).
