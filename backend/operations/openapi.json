@@ -1,0 +1,1069 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Udhari platform operations",
+    "version": "1.0.0",
+    "description": "Authenticate at the deployment's private sign-in entry. Cookie and CSRF values rotate during authentication. All writes require same-origin JSON and the current CSRF header. No public server address is embedded."
+  },
+  "servers": [
+    {
+      "url": "./"
+    }
+  ],
+  "security": [
+    {
+      "OperatorSession": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "OperatorSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "udhari_ops"
+      }
+    },
+    "schemas": {
+      "Person": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "date_joined": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_login": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "recovery_configured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "full_name",
+          "date_joined",
+          "last_login",
+          "is_active",
+          "recovery_configured"
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "action": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          },
+          "operator_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ip": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "success",
+          "operator_id",
+          "target_id",
+          "request_id",
+          "ip",
+          "created_at"
+        ]
+      },
+      "Case": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verified",
+              "issued",
+              "completed",
+              "expired",
+              "revoked",
+              "blocked"
+            ]
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "can_issue": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "username",
+          "state",
+          "failures",
+          "can_issue",
+          "created_at",
+          "expires_at"
+        ]
+      }
+    }
+  },
+  "paths": {
+    "/login": {
+      "post": {
+        "summary": "Verify operator password and create three-minute pre-authentication session",
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "username": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 512,
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "username",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "type": "string",
+                      "enum": [
+                        "otp"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        },
+        "security": []
+      }
+    },
+    "/otp": {
+      "post": {
+        "summary": "Consume a fresh authenticator timestep and rotate session",
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "otp": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6}$",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "otp"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "next": {
+                      "type": "string",
+                      "enum": [
+                        "home"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "next"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/logout": {
+      "post": {
+        "summary": "Revoke this session and clear its cookie",
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {},
+                "required": []
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "done": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "done"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/overview": {
+      "get": {
+        "summary": "Read account, recovery and audit totals",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "active": {
+                      "type": "integer"
+                    },
+                    "inactive": {
+                      "type": "integer"
+                    },
+                    "requests": {
+                      "type": "integer"
+                    },
+                    "completed": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer"
+                    },
+                    "recent_users": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Person"
+                      }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Event"
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "active",
+                    "inactive",
+                    "requests",
+                    "completed",
+                    "failed",
+                    "recent_users",
+                    "events"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/users": {
+      "get": {
+        "summary": "Search the user directory, 20 records per page",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "inactive"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest",
+                "username"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Person"
+                      }
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "page",
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "summary": "View the allowlisted account details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/users/{id}/recovery": {
+      "post": {
+        "summary": "Re-authenticate and open or replace a ten-minute challenge",
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 512,
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Case"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "409": {
+            "description": "Account has no eligible verified recovery configuration"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/cases": {
+      "get": {
+        "summary": "List recovery requests with effective expiry and issue permission",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Case"
+                      }
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "page",
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/cases/{id}/issue": {
+      "post": {
+        "summary": "Consume the verified authorization and display a temporary code once",
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 512,
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "summary": "List append-only audit records",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "count": {
+                      "type": "integer"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Event"
+                      }
+                    }
+                  },
+                  "required": [
+                    "count",
+                    "page",
+                    "results"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/settings": {
+      "get": {
+        "summary": "Read current operator security settings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "username": {
+                      "type": "string"
+                    },
+                    "two_factor": {
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "idle_minutes": {
+                      "type": "integer"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "username",
+                    "two_factor",
+                    "created_at",
+                    "idle_minutes",
+                    "expires_at"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/settings/revoke": {
+      "post": {
+        "summary": "Re-authenticate and revoke other operator sessions",
+        "parameters": [
+          {
+            "name": "X-CSRFToken",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "format": "password",
+                    "maxLength": 512,
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "revoked": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "revoked"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "Retrieve the private API contract",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or verification failed"
+          },
+          "403": {
+            "description": "Origin or CSRF check failed"
+          },
+          "404": {
+            "description": "Access denied or resource unavailable"
+          },
+          "413": {
+            "description": "Body exceeds 8192 bytes"
+          },
+          "429": {
+            "description": "Retry after the restriction window"
+          }
+        }
+      }
+    }
+  }
+}

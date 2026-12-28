@@ -1,0 +1,1 @@
+fetch('/api/v1/session',{credentials:'same-origin'}).then(()=>SwaggerUIBundle({url:'/api/openapi.json',dom_id:'#swagger-ui',validatorUrl:null,requestInterceptor:req=>{const token=document.cookie.split('; ').find(v=>v.startsWith('csrftoken='));if(token)req.headers['X-CSRFToken']=token.slice(10);return req}}))

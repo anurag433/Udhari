@@ -1,0 +1,44 @@
+# Environment & secrets (never commit; keep .env.example tracked)
+.env
+.env.*
+.env.example
+!.env.example
+.local/
+
+# Python & Django build/test caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+junit*.xml
+staticfiles/
+
+# Node & Vite build outputs
+node_modules/
+dist/
+private-dist/
+coverage/
+
+# Non-production docs, audit reports, PDFs, and local QA artifacts
+docs/
+prompt.txt
+PRODUCTION_READINESS_REPORT.md
+*.pdf
+client/qa/
+scripts/test_portal_browser.py
+test-results/
+playwright-report/
+
+# Backups & logs
+backups/
+*.dump
+*.dump.enc
+*.log
+*.sqlite3
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db

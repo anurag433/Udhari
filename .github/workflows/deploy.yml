@@ -1,0 +1,32 @@
+name: Deploy Udhari
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_verified:
+        description: "Confirm CI verification passed on this commit (type DEPLOY)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify_before_deploy:
+    if: inputs.confirm_verified == 'DEPLOY'
+    uses: ./.github/workflows/verify.yml
+
+  trigger_deploy:
+    needs: verify_before_deploy
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Trigger Render deploy hook
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "Set the RENDER_DEPLOY_HOOK_URL repository/environment secret to enable automated deploy triggers." >&2
+            exit 1
+          fi
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL" >/dev/null
+          echo "Deploy hook triggered after verification."
