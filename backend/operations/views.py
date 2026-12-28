@@ -215,7 +215,12 @@ def assisted(action,schema):
         throttle(request,'user_'+action,data['username'].lower(),5)
         with transaction.atomic():
             success=(recovery.challenge if action=='challenge' else recovery.redeem)(request,data)
-        return Response({'done':True}) if success else denied()
+        if not success:
+            return denied()
+        payload = {'done': True}
+        if settings.CORS_ALLOWED_ORIGINS:
+            payload['csrf_token'] = get_token(request)
+        return Response(payload)
     return endpoint
 
 @api_view(['POST'])

@@ -58,17 +58,19 @@ def factors(data):
         result[question] = string(item, 'answer', 200).casefold()
     return result
 
+def _with_csrf(request, payload):
+    if settings.CORS_ALLOWED_ORIGINS:
+        payload['csrf_token'] = get_token(request)
+    return payload
+
 @api_view(['GET'])
 @permission_classes([AllowAny])
 def session(request):
-    token = get_token(request)
-    payload = {
+    get_token(request)
+    return Response(_with_csrf(request, {
         'user': identity(request.user) if request.user.is_authenticated else None,
         'questions': QUESTIONS,
-    }
-    if settings.CORS_ALLOWED_ORIGINS:
-        payload['csrf_token'] = token
-    return Response(payload)
+    }))
 
 @api_view(['POST'])
 @permission_classes([AllowAny])
@@ -93,10 +95,7 @@ def auth(request, action):
             raise ValidationError('That username is already in use.')
         login(request, user)
         _sec_event(request, 'user_registered', user_id=user.pk)
-        payload = {'user': identity(user), 'recovery_code': code}
-        if settings.CORS_ALLOWED_ORIGINS:
-            payload['csrf_token'] = get_token(request)
-        return Response(payload, status=201)
+        return Response(_with_csrf(request, {'user': identity(user), 'recovery_code': code}), status=201)
     if action == 'login':
         pwd = data.get('password')
         require(isinstance(pwd, str) and len(pwd) <= 512, 'Invalid username or password.')
@@ -106,10 +105,7 @@ def auth(request, action):
         require(user is not None, 'Invalid username or password.')
         login(request, user)
         _sec_event(request, 'login_succeeded', user_id=user.pk)
-        payload = identity(user)
-        if settings.CORS_ALLOWED_ORIGINS:
-            payload['csrf_token'] = get_token(request)
-        return Response(payload)
+        return Response(_with_csrf(request, identity(user)))
     if action == 'recover/start':
         return Response({'questions': list(range(len(QUESTIONS)))})
     if action == 'recover/verify':
@@ -134,7 +130,7 @@ def auth(request, action):
             request.session.cycle_key()
             request.session['reset_grant'] = secret
         _sec_event(request, 'recover_verify_succeeded', user_id=user.pk)
-        return Response({'verified': True})
+        return Response(_with_csrf(request, {'verified': True}))
     pwd = password(data)
     raw_grant = request.session.get('reset_grant', '')
     require(bool(raw_grant), 'Recovery session expired.')
@@ -157,7 +153,7 @@ def auth(request, action):
         Grant.objects.filter(user=user).delete()
         logout(request)
     _sec_event(request, 'recover_reset_succeeded', user_id=user.pk)
-    return Response({'recovery_code': code})
+    return Response(_with_csrf(request, {'recovery_code': code}))
 
 @api_view(['GET', 'PATCH'])
 def me(request):
@@ -187,4 +183,4 @@ def change_password(request):
 @api_view(['POST'])
 def signout(request):
     logout(request)
-    return Response({'signed_out': True})
+    return Response(_with_csrf(request, {'signed_out': True}))

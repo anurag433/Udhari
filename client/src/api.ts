@@ -141,22 +141,24 @@ export async function api<T>(
   body?: unknown,
   key?: string,
 ): Promise<T> {
+  const safe = method === "GET" || method === "HEAD";
   const csrf =
     document.cookie
       .split("; ")
       .find((c) => c.startsWith("csrftoken="))
-      ?.slice(10) ??
-    memoryCsrf;
+      ?.slice(10) || memoryCsrf;
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    ...(safe ? {} : { "X-CSRFToken": csrf }),
+    ...(key ? { "Idempotency-Key": key } : {}),
+  };
   let res: Response;
   try {
     res = await fetch(apiUrl(path), {
       method,
       credentials: rawApiBase ? "include" : "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-        "X-CSRFToken": csrf,
-        ...(key ? { "Idempotency-Key": key } : {}),
-      },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {

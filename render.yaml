@@ -29,17 +29,17 @@ services:
       - key: INVITE_KEY
         sync: false
       - key: ALLOWED_HOSTS
-        sync: false
+        value: "udhari-ceva.onrender.com"
       - key: FRONTEND_URL
-        sync: false
+        value: "https://udhari-do.vercel.app"
       - key: CSRF_TRUSTED_ORIGINS
-        sync: false
+        value: "https://udhari-do.vercel.app,https://udhari-ceva.onrender.com"
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
+        value: "https://udhari-do.vercel.app"
       - key: SESSION_COOKIE_SAMESITE
-        value: "Lax"
+        value: "None"
       - key: CSRF_COOKIE_SAMESITE
-        value: "Lax"
+        value: "None"
       - key: OPERATOR_ROUTE
         sync: false
       - key: OPERATOR_NETWORKS

@@ -103,6 +103,52 @@ class HealthAndErrorTests(TransactionTestCase):
             )
             self.assertEqual(ops_res.status_code, 403)
 
+    def test_cors_headers_on_preflight_session_and_errors(self):
+        origin = 'https://udhari-do.vercel.app'
+        with override_settings(
+            CORS_ALLOWED_ORIGINS=[origin],
+            CORS_ALLOW_CREDENTIALS=True,
+            CSRF_TRUSTED_ORIGINS=[origin],
+            ALLOWED_FRONTEND_ORIGINS=(origin,),
+        ):
+            client = APIClient(enforce_csrf_checks=True)
+            pre = client.options(
+                '/api/v1/session',
+                HTTP_ORIGIN=origin,
+                HTTP_ACCESS_CONTROL_REQUEST_METHOD='GET',
+                HTTP_ACCESS_CONTROL_REQUEST_HEADERS='content-type,x-csrftoken',
+            )
+            self.assertEqual(pre.status_code, 200)
+            self.assertEqual(pre['Access-Control-Allow-Origin'], origin)
+            self.assertEqual(pre['Access-Control-Allow-Credentials'], 'true')
+
+            sess = client.get('/api/v1/session', HTTP_ORIGIN=origin)
+            self.assertEqual(sess.status_code, 200)
+            self.assertEqual(sess['Access-Control-Allow-Origin'], origin)
+            self.assertEqual(sess['Access-Control-Allow-Credentials'], 'true')
+            self.assertIn('csrf_token', sess.json())
+
+            # Error responses (401, 404, 403 CSRF) must also include CORS headers
+            unauth = client.get('/api/v1/groups', HTTP_ORIGIN=origin)
+            self.assertEqual(unauth.status_code, 401)
+            self.assertEqual(unauth['Access-Control-Allow-Origin'], origin)
+            self.assertEqual(unauth['Access-Control-Allow-Credentials'], 'true')
+
+            missing = client.get('/api/v1/nonexistent-endpoint', HTTP_ORIGIN=origin)
+            self.assertEqual(missing.status_code, 404)
+            self.assertEqual(missing['Access-Control-Allow-Origin'], origin)
+
+            csrf_err = client.post('/api/v1/auth/login', {'username': 'u', 'password': 'p'}, format='json', HTTP_ORIGIN=origin)
+            self.assertEqual(csrf_err.status_code, 403)
+            self.assertEqual(csrf_err['Access-Control-Allow-Origin'], origin)
+
+            # Disallowed origin and private operator path must not receive CORS allow headers
+            evil = client.get('/api/v1/session', HTTP_ORIGIN='https://evil.example')
+            self.assertNotIn('Access-Control-Allow-Origin', evil)
+
+            ops = client.get(settings.OPERATOR_BASE, HTTP_ORIGIN=origin)
+            self.assertNotIn('Access-Control-Allow-Origin', ops)
+
     def test_safe_api_500_and_404_responses(self):
         rf = RequestFactory()
         api_req = rf.get('/api/v1/dashboard')

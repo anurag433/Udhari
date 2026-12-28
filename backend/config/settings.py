@@ -125,9 +125,15 @@ for _origin_candidate in (
 if not CSRF_TRUSTED_ORIGINS and os.getenv('RAILWAY_PUBLIC_DOMAIN', '').strip():
     CSRF_TRUSTED_ORIGINS.append('https://' + os.getenv('RAILWAY_PUBLIC_DOMAIN', '').strip())
 
-CORS_ALLOWED_ORIGINS = _csv_env('CORS_ALLOWED_ORIGINS')
+CORS_ALLOWED_ORIGINS = [
+    _origin_from_url(item) or item
+    for item in _csv_env('CORS_ALLOWED_ORIGINS')
+]
 if '*' in CORS_ALLOWED_ORIGINS:
     raise ValueError('Wildcard CORS_ALLOWED_ORIGINS is not permitted with credentialed sessions.')
+for _cors_origin in CORS_ALLOWED_ORIGINS:
+    if _cors_origin and _cors_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_cors_origin)
 ALLOWED_FRONTEND_ORIGINS = tuple(
     dict.fromkeys(
         origin
@@ -139,6 +145,7 @@ CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = bool(CORS_ALLOWED_ORIGINS)
 CORS_URLS_REGEX = r'^/api/v1/.*$'
 CORS_ALLOW_HEADERS = (*default_headers, 'idempotency-key')
+CORS_EXPOSE_HEADERS = ('content-disposition', 'x-request-id')
 
 ROOT_URLCONF = 'config.urls'
 WSGI_APPLICATION = 'config.wsgi.application'
@@ -161,8 +168,8 @@ MIDDLEWARE = [
     'ledger.http.RequestLog',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
-    'operations.boundary.OperationsHeaders',
     'corsheaders.middleware.CorsMiddleware',
+    'operations.boundary.OperationsHeaders',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -196,8 +203,13 @@ SECURE_REDIRECT_EXEMPT = [r'^healthz/?$', r'^livez/?$']
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https') if _bool_env('TRUST_PROXY_SSL_HEADER', PRODUCTION) else None
 USE_X_FORWARDED_HOST = _bool_env('USE_X_FORWARDED_HOST', False)
 
-SESSION_COOKIE_SAMESITE = os.getenv('SESSION_COOKIE_SAMESITE', 'Lax')
-CSRF_COOKIE_SAMESITE = os.getenv('CSRF_COOKIE_SAMESITE', 'Lax')
+_default_samesite = 'None' if (PRODUCTION and CORS_ALLOWED_ORIGINS) else 'Lax'
+SESSION_COOKIE_SAMESITE = os.getenv('SESSION_COOKIE_SAMESITE', '').strip() or _default_samesite
+CSRF_COOKIE_SAMESITE = os.getenv('CSRF_COOKIE_SAMESITE', '').strip() or _default_samesite
+if (SESSION_COOKIE_SAMESITE.lower() == 'none' and not SESSION_COOKIE_SECURE) or (
+    CSRF_COOKIE_SAMESITE.lower() == 'none' and not CSRF_COOKIE_SECURE
+):
+    raise ValueError('SameSite=None requires Secure cookies (PRODUCTION=1 / HTTPS).')
 SESSION_COOKIE_DOMAIN = os.getenv('COOKIE_DOMAIN') or None
 CSRF_COOKIE_DOMAIN = os.getenv('COOKIE_DOMAIN') or None
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 7
